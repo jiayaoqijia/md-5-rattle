@@ -1,0 +1,19 @@
+// Copyright 2026 The md-5-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! MD5, as RFC 1321 defines it, with the interface of the Rust crate `md-5`.
+//!
+//! MD5 is broken: anyone can make two messages with the same digest in seconds. Use it only where an
+//! old format or protocol needs it, and never for signatures, certificates or anything that an attacker may choose.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod block_api;
+mod digest;
+mod hasher;
+mod rounds;
+mod words;
+
+pub use digest::Digest;
+pub use hasher::Md5;

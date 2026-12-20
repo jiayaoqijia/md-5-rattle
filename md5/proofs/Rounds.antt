@@ -1,0 +1,198 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- Copyright 2026 The md-5-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Lemmas on the operations: from one step of the code to the 64 operations of the RFC.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.md5.crate.proofs.Functions use turned
+from Rattle.md5.specs.Rfc use
+    add, compress, fun_f, fun_g, fun_h, fun_i, function, operation, operations, rotl, shifts, sums, table
+from Rattle.md5.specs.Internal use Keyed, turn, turns, word
+from native.Bool use ltb
+from native.List use get_elem?, get_or, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use some, some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub read : (l : List ℕ) (i x : ℕ) → get_elem? l i ≡ some x → get_or l i 0 ≡ x
+read [] i x is = absurd cc
+read (y ∷ l) zero x is = cc
+read (y ∷ l) (suc i) x is = read l i x is
+
+-- ---- What the checker finds by going through the lists
+
+unfoldable every : (ℕ → Bool) → List ℕ → Bool
+every p [] = true
+every p (x ∷ l) = p x && every p l
+
+both : {a b : Bool} → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both {a = true} {b} is = (refl, is)
+both {a = false} {b} is = absurd cc
+
+every-one : (p : ℕ → Bool) (l : List ℕ) (i x : ℕ) → every p l ≡ true → get_elem? l i ≡ some x → p x ≡ true
+unfolding every
+every-one p [] i x all is = absurd cc
+every-one p (y ∷ l) zero x all is = ap p (some-injective x y (sym is)) ∙ (both all).0
+every-one p (y ∷ l) (suc i) x all is = every-one p l i x (both all).1 is
+
+-- Each rotation is by 1 to 31 places.
+pub in_shifts : (t s : ℕ) → get_elem? shifts t ≡ some s → (0 < s) × (s < 32)
+unfolding every shifts
+in_shifts t s is =
+    let found : (ltb 0 s && ltb s 32) ≡ true = every-one (λ n. ltb 0 n && ltb n 32) shifts t s refl is in
+    (grind, grind)
+
+-- ---- One step of the code, from the results of its operations
+
+pub step-is : (g : ℕ → ℕ → ℕ → ℕ) (w : List ℕ) (a b c d t x s first second third result : ℕ)
+    → get_elem? w t ≡ some x
+    → get_elem? shifts t ≡ some s
+    → first ≡ add a x
+    → second ≡ (first + g b c d) % 2 ^ 32
+    → third ≡ (second * 2 ^ (32 - (32 - s % 32) % 32) + second / 2 ^ ((32 - s % 32) % 32)) % 2 ^ 32
+    → result ≡ add third b
+    → [ d, result, b, c ] ≡ turn g w t [ a, b, c, d ]
+unfolding turn
+step-is g w a b c d t x s first second third result is_x is_s is_first is_second is_third is_result =
+    let distance : (0 < s) × (s < 32) = in_shifts t s is_s in
+    let word : get_or w t 0 ≡ x = read w t x is_x in
+    let shift : get_or shifts t 0 ≡ s = read shifts t s is_s in
+    let sum : second ≡ (a + g b c d + get_or w t 0) % 2 ^ 32 = omega only (is_first, is_second, word) in
+    let rotated : third ≡ rotl (get_or shifts t 0) ((a + g b c d + get_or w t 0) % 2 ^ 32) =
+      is_third ∙ turned s second distance.0 distance.1 (omega only (is_second)) ∙ (λ i. rotl (sym shift i) (sum i)) in
+    let all : result ≡ add b (rotl (get_or shifts t 0) ((a + g b c d + get_or w t 0) % 2 ^ 32)) =
+      omega only (is_result, rotated) in
+    ap (λ y. [ d, y, b, c ]) all
+
+-- Four steps, where each state is the last one with its words moved on
+pub four-are : (g : ℕ → ℕ → ℕ → ℕ) (w s0 s1 s2 s3 s4 : List ℕ) (t : ℕ)
+    → s1 ≡ turn g w t s0
+    → s2 ≡ turn g w (t + 1) s1
+    → s3 ≡ turn g w (t + 2) s2
+    → s4 ≡ turn g w (t + 3) s3
+    → s4 ≡ turns g w t 4 s0
+unfolding turns
+four-are g w s0 s1 s2 s3 s4 t e1 e2 e3 e4 =
+    let none : t ≡ t + 0 = omega in
+    let r1 : s1 ≡ turns g w t 1 s0 = e1 ∙ ap (λ n. turn g w n s0) none in
+    let r2 : s2 ≡ turns g w t 2 s0 = e2 ∙ ap (turn g w (t + 1)) r1 in
+    let r3 : s3 ≡ turns g w t 3 s0 = e3 ∙ ap (turn g w (t + 2)) r2 in
+    e4 ∙ ap (turn g w (t + 3)) r3
+
+turns-more : (g : ℕ → ℕ → ℕ → ℕ) (w s : List ℕ) (t n j : ℕ)
+    → turns g w (t + n) j (turns g w t n s) ≡ turns g w t (n + j) s
+unfolding turns
+turns-more g w s t n zero =
+    let none : n ≡ n + 0 = omega in
+    ap (λ count. turns g w t count s) none
+turns-more g w s t n (suc j) =
+    let place : t + n + j ≡ t + (n + j) = omega in
+    let count : suc (n + j) ≡ n + suc j = omega in
+    ap (λ p. turn g w p (turns g w (t + n) j (turns g w t n s))) place
+    ∙ ap (turn g w (t + (n + j))) (turns-more g w s t n j)
+    ∙ ap (λ it. turns g w t it s) count
+
+pub sixteen-are : (g : ℕ → ℕ → ℕ → ℕ) (w s0 s4 s8 s12 s16 : List ℕ) (t : ℕ)
+    → s4 ≡ turns g w t 4 s0
+    → s8 ≡ turns g w (t + 4) 4 s4
+    → s12 ≡ turns g w (t + 8) 4 s8
+    → s16 ≡ turns g w (t + 12) 4 s12
+    → s16 ≡ turns g w t 16 s0
+sixteen-are g w s0 s4 s8 s12 s16 t e4 e8 e12 e16 =
+    let r8 : s8 ≡ turns g w t 8 s0 = e8 ∙ ap (turns g w (t + 4) 4) e4 ∙ turns-more g w s0 t 4 4 in
+    let r12 : s12 ≡ turns g w t 12 s0 = e12 ∙ ap (turns g w (t + 8) 4) r8 ∙ turns-more g w s0 t 8 4 in
+    e16 ∙ ap (turns g w (t + 12) 4) r12 ∙ turns-more g w s0 t 12 4
+
+-- ---- The operations of the RFC
+
+-- The code adds the constant to the word before the operation.
+turn-operation : (g : ℕ → ℕ → ℕ → ℕ) (w : List ℕ) (t x c0 : ℕ) (s : List ℕ)
+    → get_or w t 0 ≡ add x c0
+    → turn g w t s ≡ operation g x (get_or shifts t 0) c0 s
+unfolding operation turn
+turn-operation g w t x c0 [] is = refl
+turn-operation g w t x c0 (a ∷ []) is = refl
+turn-operation g w t x c0 (a ∷ b ∷ []) is = refl
+turn-operation g w t x c0 (a ∷ b ∷ c ∷ []) is = refl
+turn-operation g w t x c0 (a ∷ b ∷ c ∷ d ∷ []) is =
+    let m : ℕ = g b c d in
+    let sum : (a + m + get_or w t 0) % 2 ^ 32 ≡ (a + m + x + c0) % 2 ^ 32 = omega only (is) in
+    ap (λ y. [ d, add b (rotl (get_or shifts t 0) y), b, c ]) sum
+turn-operation g w t x c0 (a ∷ b ∷ c ∷ d ∷ e ∷ rest) is = refl
+
+phase : (g : ℕ → ℕ → ℕ → ℕ) (m w from : List ℕ) (t n : ℕ)
+    → Keyed m w 64
+    → t + n ≤ 64
+    → ((j : ℕ) → j < n → function (t + j) ≡ g)
+    → turns g w t n (operations t m from) ≡ operations (t + n) m from
+unfolding operations turns
+phase g m w from t zero keyed below same =
+    let none : t ≡ t + 0 = omega in
+    ap (λ n. operations n m from) none
+phase g m w from t (suc n) keyed below same =
+    let count : suc (t + n) ≡ t + suc n = omega in
+    let earlier : List ℕ = turns g w t n (operations t m from) in
+    let x : ℕ = word m (t + n) in
+    let s : ℕ = get_or shifts (t + n) 0 in
+    let c0 : ℕ = get_or table (t + n) 0 in
+    turn-operation g w (t + n) x c0 earlier (keyed (t + n) omega)
+    ∙ ap (λ h. operation h x s c0 earlier) (sym (same n omega))
+    ∙ ap (operation (function (t + n)) x s c0) (phase g m w from t n keyed omega λ j in_phase. same j omega)
+    ∙ ap (λ it. operations it m from) count
+
+pub all-are : (m w from s16 s32 s48 s64 : List ℕ)
+    → Keyed m w 64
+    → s16 ≡ turns fun_f w 0 16 from
+    → s32 ≡ turns fun_g w 16 16 s16
+    → s48 ≡ turns fun_h w 32 16 s32
+    → s64 ≡ turns fun_i w 48 16 s48
+    → s64 ≡ operations 64 m from
+unfolding function operations
+all-are m w from s16 s32 s48 s64 keyed e16 e32 e48 e64 =
+    let first : (j : ℕ) → j < 16 → function (0 + j) ≡ fun_f = λ j below.
+      let now : ltb (0 + j) 16 ≡ true = grind in
+      ap (λ b. cond b fun_f (cond (ltb (0 + j) 32) fun_g (cond (ltb (0 + j) 48) fun_h fun_i))) now in
+    let second : (j : ℕ) → j < 16 → function (16 + j) ≡ fun_g = λ j below.
+      let past : ltb (16 + j) 16 ≡ false = grind in
+      let now : ltb (16 + j) 32 ≡ true = grind in
+      (λ i. cond (past i) fun_f (cond (now i) fun_g (cond (ltb (16 + j) 48) fun_h fun_i))) in
+    let third : (j : ℕ) → j < 16 → function (32 + j) ≡ fun_h = λ j below.
+      let past : ltb (32 + j) 16 ≡ false = grind in
+      let past2 : ltb (32 + j) 32 ≡ false = grind in
+      let now : ltb (32 + j) 48 ≡ true = grind in
+      (λ i. cond (past i) fun_f (cond (past2 i) fun_g (cond (now i) fun_h fun_i))) in
+    let fourth : (j : ℕ) → j < 16 → function (48 + j) ≡ fun_i = λ j below.
+      let past : ltb (48 + j) 16 ≡ false = grind in
+      let past2 : ltb (48 + j) 32 ≡ false = grind in
+      let past3 : ltb (48 + j) 48 ≡ false = grind in
+      (λ i. cond (past i) fun_f (cond (past2 i) fun_g (cond (past3 i) fun_h fun_i))) in
+    let r16 : s16 ≡ operations 16 m from = e16 ∙ phase fun_f m w from 0 16 keyed omega first in
+    let r32 : s32 ≡ operations 32 m from =
+      e32 ∙ ap (turns fun_g w 16 16) r16 ∙ phase fun_g m w from 16 16 keyed omega second in
+    let r48 : s48 ≡ operations 48 m from =
+      e48 ∙ ap (turns fun_h w 32 16) r32 ∙ phase fun_h m w from 32 16 keyed omega third in
+    e64 ∙ ap (turns fun_i w 48 16) r48 ∙ phase fun_i m w from 48 16 keyed omega fourth
+
+pub four-of : (l : List ℕ) (x0 x1 x2 x3 : ℕ)
+    → length l ≡ 4
+    → get_elem? l 0 ≡ some x0
+    → get_elem? l 1 ≡ some x1
+    → get_elem? l 2 ≡ some x2
+    → get_elem? l 3 ≡ some x3
+    → l ≡ [ x0, x1, x2, x3 ]
+four-of [] _ _ _ _ size _ _ _ _ = absurd omega
+four-of (a ∷ []) _ _ _ _ size _ _ _ _ = absurd omega
+four-of (a ∷ b ∷ []) _ _ _ _ size _ _ _ _ = absurd omega
+four-of (a ∷ b ∷ c ∷ []) _ _ _ _ size _ _ _ _ = absurd omega
+four-of (a ∷ b ∷ c ∷ d ∷ []) x0 x1 x2 x3 size is0 is1 is2 is3 = cc
+four-of (a ∷ b ∷ c ∷ d ∷ z ∷ l) _ _ _ _ size _ _ _ _ = absurd omega
+
+pub sums-are : (a b c d x0 x1 x2 x3 : ℕ) (abcd m : List ℕ)
+    → [ a, b, c, d ] ≡ operations 64 m abcd
+    → abcd ≡ [ x0, x1, x2, x3 ]
+    → [ add a x0, add b x1, add c x2, add d x3 ] ≡ compress abcd m
+unfolding compress sums
+sums-are a b c d x0 x1 x2 x3 abcd m is_state is_abcd =
+    ap (sums [ a, b, c, d ]) (sym is_abcd) ∙ ap (λ s. sums s abcd) is_state

@@ -1,0 +1,147 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- Copyright 2026 The md-5-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- MD5, as RFC 1321 defines it. The section numbers are that document's.
+--
+-- A message is a list of bytes, and a word is a number below 2 ^ 32. This file is all that a reader has to compare with
+-- the RFC.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.Bool use ltb
+from native.List use drop, get_or, length, replicate, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- Section 2: operations on words. The `+` of the RFC is addition modulo 2 ^ 32. X <<< s is a rotation to the left. Its
+-- two parts share no bit, so their sum is the same as their "or".
+
+abbrev pub add : ℕ → ℕ → ℕ
+add x y = (x + y) % 2 ^ 32
+
+abbrev pub rotl : (s x : ℕ) → ℕ
+rotl s x = x * 2 ^ s % 2 ^ 32 + x / 2 ^ (32 - s)
+
+-- not(X)
+abbrev pub complement : ℕ → ℕ
+complement x = 2 ^ 32 - 1 - x
+
+-- Section 3.1: padding. One bit of 1 comes first, and then so many of 0 that the length is 448 bits modulo 512. Our
+-- messages are whole bytes, so that is 0x80 and `zeros` bytes.
+
+abbrev pub zeros : (size : ℕ) → ℕ
+zeros size = (119 - size % 64) % 64
+
+-- Section 3.2: the length in bits, as two words with the low one first, and so with the lowest byte first. Of a longer
+-- length, the RFC takes the low 64 bits.
+abbrev pub length_block : (bits : ℕ) → List ℕ
+length_block bits = [ bits % 256, bits / 2 ^ 8 % 256, bits / 2 ^ 16 % 256, bits / 2 ^ 24 % 256, bits / 2 ^ 32 % 256,
+    bits / 2 ^ 40 % 256, bits / 2 ^ 48 % 256, bits / 2 ^ 56 % 256 ]
+
+unfoldable pub padding : (size : ℕ) → List ℕ
+padding size = 0x80 ∷ replicate (zeros size) 0 ++ length_block (8 * size)
+
+abbrev pub pad : (message : List ℕ) → List ℕ
+pad message = message ++ padding (length message)
+
+-- Section 3.3: the words A, B, C and D at the start. The RFC gives their bytes, the lowest first.
+
+unfoldable pub start : List ℕ
+start = [ 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476 ]
+
+-- Section 3.4: the functions F, G, H and I, and which of them the operation `t` uses. We count from 0.
+
+unfoldable pub fun_f : ℕ → ℕ → ℕ → ℕ
+fun_f x y z = bit_or (bit_and x y) (bit_and (complement x) z)
+
+unfoldable pub fun_g : ℕ → ℕ → ℕ → ℕ
+fun_g x y z = bit_or (bit_and x z) (bit_and y (complement z))
+
+unfoldable pub fun_h : ℕ → ℕ → ℕ → ℕ
+fun_h x y z = bit_xor (bit_xor x y) z
+
+unfoldable pub fun_i : ℕ → ℕ → ℕ → ℕ
+fun_i x y z = bit_xor y (bit_or x (complement z))
+
+unfoldable pub function : (t : ℕ) → ℕ → ℕ → ℕ → ℕ
+function t = cond (ltb t 16) fun_f (cond (ltb t 32) fun_g (cond (ltb t 48) fun_h fun_i))
+
+-- [abcd k s i] names the word k of the block, the rotation s, and the constant T[i]. These are the k and the s of the
+-- 64 operations, round by round.
+
+unfoldable pub orders : List ℕ
+orders = [ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+    1, 6, 11, 0, 5, 10, 15, 4, 9, 14, 3, 8, 13, 2, 7, 12,
+    5, 8, 11, 14, 1, 4, 7, 10, 13, 0, 3, 6, 9, 12, 15, 2,
+    0, 7, 14, 5, 12, 3, 10, 1, 8, 15, 6, 13, 4, 11, 2, 9 ]
+
+unfoldable pub shifts : List ℕ
+shifts = [ 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21 ]
+
+-- T[1] to T[64]: T[i] is 2 ^ 32 * abs(sin(i)) without its fraction, for i in radians. The appendix A.3 lists them, and
+-- proofs/Examples.antt computes them from the series of the sine.
+unfoldable pub table : List ℕ
+table = [ 0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
+    0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
+    0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+    0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
+    0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
+    0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+    0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
+    0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391 ]
+
+-- The block number `i` has 64 bytes, and its word X[k] has the lowest byte first (section 2).
+
+abbrev pub block : (bytes : List ℕ) (i : ℕ) → List ℕ
+block bytes i = take 64 (drop (64 * i) bytes)
+
+abbrev pub byte_at : (bytes : List ℕ) (i : ℕ) → ℕ
+byte_at bytes i = get_or bytes i 0
+
+unfoldable pub word_at : (m : List ℕ) (k : ℕ) → ℕ
+word_at m k =
+    byte_at m (4 * k) + byte_at m (4 * k + 1) * 2 ^ 8 + byte_at m (4 * k + 2) * 2 ^ 16 + byte_at m (4 * k + 3) * 2 ^ 24
+
+-- The operation a = b + ((a + F(b,c,d) + X[k] + T[i]) <<< s), for the function `g`, the word `x`, the rotation `s` and
+-- the constant `c0`. The RFC writes the next one for [dabc], so here the four words move on by one place.
+
+unfoldable pub operation : (g : ℕ → ℕ → ℕ → ℕ) (x s c0 : ℕ) → List ℕ → List ℕ
+operation g x s c0 (a ∷ b ∷ c ∷ d ∷ []) = [ d, add b (rotl s ((a + g b c d + x + c0) % 2 ^ 32)), b, c ]
+operation _ _ _ _ _ = []
+
+-- The first `n` operations of the block `m`, from the words `from`
+unfoldable pub operations : (n : ℕ) (m from : List ℕ) → List ℕ
+operations zero _ from = from
+operations (suc t) m from =
+    operation (function t) (word_at m (get_or orders t 0)) (get_or shifts t 0) (get_or table t 0) (operations t m from)
+
+-- After them, A = A + AA and so on.
+
+unfoldable pub sums : List ℕ → List ℕ → List ℕ
+sums (x ∷ xs) (y ∷ ys) = add x y ∷ sums xs ys
+sums _ _ = []
+
+unfoldable pub compress : (abcd m : List ℕ) → List ℕ
+compress abcd m = sums (operations 64 m abcd) abcd
+
+-- The words after the first `n` blocks of `bytes`.
+unfoldable pub hash : (abcd bytes : List ℕ) (n : ℕ) → List ℕ
+hash abcd _ zero = abcd
+hash abcd bytes (suc n) = compress (hash abcd bytes n) (block bytes n)
+
+-- The same for blocks that are in a list
+unfoldable pub compress_all : (abcd : List ℕ) (blocks : List (List ℕ)) → List ℕ
+compress_all abcd [] = abcd
+compress_all abcd (m ∷ blocks) = compress_all (compress abcd m) blocks
+
+-- Section 3.5: the digest is A, B, C and D, with the lowest byte of each first.
+
+unfoldable pub bytes_of : List ℕ → List ℕ
+bytes_of [] = []
+bytes_of (w ∷ ws) = w % 256 ∷ w / 2 ^ 8 % 256 ∷ w / 2 ^ 16 % 256 ∷ w / 2 ^ 24 % 256 ∷ bytes_of ws
+
+unfoldable pub md5 : (message : List ℕ) → List ℕ
+md5 message = bytes_of (hash start (pad message) (length (pad message) / 64))

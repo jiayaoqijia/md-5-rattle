@@ -1,0 +1,133 @@
+-- Copyright 2026 The md-5-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Lemmas on vectors of four words: reading the block, and writing the words that the operations take.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.md5.specs.Internal use Keyed, four, word
+from Rattle.md5.specs.Rfc use add, table, word_at
+from native.List use drop, elements, get_or, length, lengths, take
+from std.List use List, [], zip_with, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+spell : (a : List ℕ) → length a ≡ 4 → a ≡ [ get_or a 0 0, get_or a 1 0, get_or a 2 0, get_or a 3 0 ]
+spell [] is = absurd omega
+spell (a0 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ a2 ∷ []) is = absurd omega
+spell (a0 ∷ a1 ∷ a2 ∷ a3 ∷ []) is = refl
+spell (a0 ∷ a1 ∷ a2 ∷ a3 ∷ x ∷ rest) is = absurd omega
+
+-- ---- Reading the block
+
+abbrev low_bytes : ℕ → List ℕ
+low_bytes x = [ x % 256, x / 256 % 256, x / 256 / 256 % 256, x / 256 / 256 / 256 % 256 ]
+
+byte_in : (m : List ℕ) (from j n : ℕ)
+    → j < 4
+    → n < 4
+    → from + 16 ≤ length m
+    → get_or (take 4 (drop (4 * j) (take 16 (drop from m)))) n 0 ≡ get_or m (from + 4 * j + n) 0
+byte_in m from j n in_vector in_word fits = grind (elements, lengths)
+
+-- The word in lane `j` of the vector that starts at the word `4 * i`
+loaded : (m chunk : List ℕ) (i j k x : ℕ)
+    → length m ≡ 64
+    → i < 4
+    → j < 4
+    → k ≡ 4 * i + j
+    → x < 2 ^ 32
+    → chunk ≡ take 16 (drop (16 * i) m)
+    → take 4 (drop (4 * j) chunk) ≡ low_bytes x
+    → x ≡ word_at m k
+unfolding word_at
+loaded m chunk i j k x long in_block in_vector is_k small is_chunk has =
+    let byte : (n : ℕ) → n < 4 → get_or (low_bytes x) n 0 ≡ get_or m (4 * k + n) 0 = λ n in_word.
+      let place : 16 * i + 4 * j + n ≡ 4 * k + n = omega in
+      ap (λ l. get_or l n 0) (sym has ∙ ap (λ l. take 4 (drop (4 * j) l)) is_chunk)
+      ∙ byte_in m (16 * i) j n in_vector in_word omega
+      ∙ ap (λ p. get_or m p 0) place in
+    let none : 4 * k + 0 ≡ 4 * k = omega in
+    let b0 : x % 256 ≡ get_or m (4 * k) 0 = byte 0 omega ∙ ap (λ p. get_or m p 0) none in
+    let b1 : x / 256 % 256 ≡ get_or m (4 * k + 1) 0 = byte 1 omega in
+    let b2 : x / 256 / 256 % 256 ≡ get_or m (4 * k + 2) 0 = byte 2 omega in
+    let b3 : x / 256 / 256 / 256 % 256 ≡ get_or m (4 * k + 3) 0 = byte 3 omega in
+    omega only (small, b0, b1, b2, b3)
+
+pub load-is : (m chunk x : List ℕ) (i : ℕ)
+    → length m ≡ 64
+    → i < 4
+    → length x ≡ 4
+    → ((j : ℕ) → j < 4 → get_or x j 0 < 2 ^ 32)
+    → chunk ≡ take 16 (drop (16 * i) m)
+    → ((j : ℕ) → j < 4 → take 4 (drop (4 * j) chunk) ≡ low_bytes (get_or x j 0))
+    → x ≡ [ word_at m (4 * i), word_at m (4 * i + 1), word_at m (4 * i + 2), word_at m (4 * i + 3) ]
+load-is m chunk x i long in_block four_lanes small is_chunk has =
+    let lane : (j k : ℕ) → j < 4 → k ≡ 4 * i + j → get_or x j 0 ≡ word_at m k = λ j k in_vector is_k.
+      loaded m chunk i j k (get_or x j 0) long in_block in_vector is_k (small j in_vector) is_chunk (has j in_vector) in
+    let l0 : get_or x 0 0 ≡ word_at m (4 * i) = lane 0 (4 * i) omega omega in
+    let l1 : get_or x 1 0 ≡ word_at m (4 * i + 1) = lane 1 (4 * i + 1) omega omega in
+    let l2 : get_or x 2 0 ≡ word_at m (4 * i + 2) = lane 2 (4 * i + 2) omega omega in
+    let l3 : get_or x 3 0 ≡ word_at m (4 * i + 3) = lane 3 (4 * i + 3) omega omega in
+    spell x four_lanes ∙ (λ t. [ l0 t, l1 t, l2 t, l3 t ])
+
+-- ---- Writing the words, with their constants
+
+sixty_four : length table ≡ 64
+unfolding table
+sixty_four = refl
+
+pub keep-is : (m old new words constants keyed : List ℕ) (i : ℕ)
+    → i < 16
+    → length old ≡ 64
+    → constants ≡ take 4 (drop (4 * i) table)
+    → keyed ≡ zip_with add words constants
+    → new ≡ take (4 * i) old ++ (keyed ++ drop (4 * i + 4) old)
+    → words ≡ four m i
+    → Keyed m old (4 * i)
+    → Keyed m new (4 * (i + 1))
+unfolding zip_with
+keep-is m old new words constants keyed i below long is_constants is_keyed is_new is_words so_far t in_range =
+    let cases : (t < 4 * i) ⊎ ((t ≡ 4 * i) ⊎ ((t ≡ 4 * i + 1) ⊎ ((t ≡ 4 * i + 2) ⊎ (t ≡ 4 * i + 3)))) = omega in
+    let c : ℕ → ℕ = λ n. get_or table n 0 in
+    let size : length constants ≡ 4 = ap length is_constants ∙ long_enough in
+    let constant : (j : ℕ) → j < 4 → get_or constants j 0 ≡ c (4 * i + j) = λ j in_vector.
+      ap (λ l. get_or l j 0) is_constants ∙ from_table j in_vector in
+    let none : 4 * i + 0 ≡ 4 * i = omega in
+    let spelled : constants ≡ [ c (4 * i), c (4 * i + 1), c (4 * i + 2), c (4 * i + 3) ] =
+      spell constants size
+      ∙ (λ u.
+        [ (constant 0 omega ∙ ap c none) u, constant 1 omega u, constant 2 omega u, constant 3 omega u ]) in
+    let all : keyed
+        ≡ [ add (word m (4 * i)) (c (4 * i)), add (word m (4 * i + 1)) (c (4 * i + 1)),
+          add (word m (4 * i + 2)) (c (4 * i + 2)), add (word m (4 * i + 3)) (c (4 * i + 3)) ] =
+      is_keyed ∙ (λ u. zip_with add (is_words u) (spelled u)) in
+    let rest : List ℕ = drop (4 * i + 4) old in
+    let lane : (j : ℕ) → j < 4 → get_or new (4 * i + j) 0 ≡ get_or keyed j 0 = λ j in_vector.
+      let four_long : length keyed ≡ 4 = ap length all in
+      ap (λ l. get_or l (4 * i + j) 0) is_new ∙ inside old keyed rest (4 * i) j omega omega in
+    let start : get_or new (4 * i) 0 ≡ get_or keyed 0 0 = ap (λ p. get_or new p 0) (sym none) ∙ lane 0 omega in
+    elim cases [
+      | inl earlier ↦
+        ap (λ l. get_or l t 0) is_new ∙ in_front old (keyed ++ rest) (4 * i) t earlier omega ∙ so_far t earlier
+      | inr (inl is_t) ↦ rw is_t (start ∙ ap (λ l. get_or l 0 0) all)
+      | inr (inr (inl is_t)) ↦ rw is_t (lane 1 omega ∙ ap (λ l. get_or l 1 0) all)
+      | inr (inr (inr (inl is_t))) ↦ rw is_t (lane 2 omega ∙ ap (λ l. get_or l 2 0) all)
+      | inr (inr (inr (inr is_t))) ↦ rw is_t (lane 3 omega ∙ ap (λ l. get_or l 3 0) all)
+    ]
+  where
+    long_enough : length (take 4 (drop (4 * i) table)) ≡ 4
+    long_enough = grind (lengths, sixty_four)
+
+    from_table : (j : ℕ) → j < 4 → get_or (take 4 (drop (4 * i) table)) j 0 ≡ get_or table (4 * i + j) 0
+    from_table j in_vector = grind (elements, lengths, sixty_four)
+
+    in_front : (l r : List ℕ) (n t : ℕ) → t < n → n ≤ length l → get_or (take n l ++ r) t 0 ≡ get_or l t 0
+    in_front l r n t below fits = grind (elements, lengths)
+
+    inside : (l s r : List ℕ) (n j : ℕ)
+        → j < length s
+        → n ≤ length l
+        → get_or (take n l ++ (s ++ r)) (n + j) 0 ≡ get_or s j 0
+    inside l s r n j below fits = grind (elements, lengths)

@@ -1,0 +1,98 @@
+-- Copyright 2026 The md-5-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Lemmas on words: the four functions as the code computes them, and the rotation.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.md5.specs.Rfc use complement, fun_f, fun_g, fun_h, rotl
+from native.Bits use
+    bit_not, bit_not_of_lt, bit_or-eq-add, bit_xor_assoc, digit_laws, eq_of_test_bit-eq, test_bit,
+    test_bit_of_lt-two-pow, two-pow-pos
+from native.Nat use div-add-mod, div-lt_iff_lt-mul, mod-lt, mul-le-mul_right, mul_comm, pow-add
+from std.Bool use false
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- ---- The functions
+
+pub f-same : (b c d : ℕ) → b < 2 ^ 32 → d < 2 ^ 32 → bit_xor d (bit_and b (bit_xor c d)) ≡ fun_f b c d
+unfolding fun_f
+f-same b c d small_b small_d =
+    same ∙ ap (λ n. bit_or (bit_and b c) (bit_and n d)) (bit_not_of_lt 32 b small_b)
+  where
+    same : bit_xor d (bit_and b (bit_xor c d)) ≡ bit_or (bit_and b c) (bit_and (bit_not 32 b) d)
+    same = eq_of_test_bit-eq _ _ λ i.
+      let cases : (i < 32) ⊎ (32 ≤ i) = omega in
+      elim cases [
+        | inl low ↦ grind (digit_laws)
+        | inr high ↦
+          let none : test_bit d i ≡ false = test_bit_of_lt-two-pow 32 d i small_d high in
+          grind (digit_laws)
+      ]
+
+-- The two parts of G share no bit, so adding them is the same as "or".
+pub g-same : (b c d : ℕ) → d < 2 ^ 32 → bit_and b d + bit_and c (complement d) ≡ fun_g b c d
+unfolding fun_g
+g-same b c d small =
+    sym (bit_or-eq-add (bit_and b d) (bit_and c (complement d)) apart)
+  where
+    no_bit : bit_and (bit_and b d) (bit_and c (bit_not 32 d)) ≡ 0
+    no_bit = eq_of_test_bit-eq _ _ λ i. grind (digit_laws)
+
+    apart : bit_and (bit_and b d) (bit_and c (complement d)) ≡ 0
+    apart = sym (ap (λ n. bit_and (bit_and b d) (bit_and c n)) (bit_not_of_lt 32 d small)) ∙ no_bit
+
+pub h-same : (b c d : ℕ) → bit_xor b (bit_xor c d) ≡ fun_h b c d
+unfolding fun_h
+h-same b c d = sym (bit_xor_assoc b c d)
+
+-- ---- The rotation
+
+distribute : (q high low p : ℕ) → (q * high + low) * p ≡ low * p + p * q * high
+distribute q high low p = grind
+
+-- The library's rotation, by a distance that is neither 0 nor 32
+pub turned : (s x : ℕ)
+    → 0 < s
+    → s < 32
+    → x < 2 ^ 32
+    → (x * 2 ^ (32 - (32 - s % 32) % 32) + x / 2 ^ ((32 - s % 32) % 32)) % 2 ^ 32 ≡ rotl s x
+turned s x some few small =
+    let plain : s % 32 ≡ s = omega in
+    let right : (32 - s % 32) % 32 ≡ 32 - s = omega in
+    let left : 32 - (32 - s % 32) % 32 ≡ s = omega in
+    (λ i. (x * 2 ^ left i + x / 2 ^ right i) % 2 ^ 32) ∙ together
+  where
+    p : ℕ
+    p = 2 ^ s
+
+    q : ℕ
+    q = 2 ^ (32 - s)
+
+    high : ℕ
+    high = x / q
+
+    low : ℕ
+    low = x % q
+
+    whole : p * q ≡ 2 ^ 32
+    whole =
+      let all : s + (32 - s) ≡ 32 = omega in
+      sym (pow-add 2 s (32 - s)) ∙ ap (λ n. 2 ^ n) all
+
+    parts : x * p ≡ low * p + 2 ^ 32 * high
+    parts =
+      ap (λ n. n * p) (sym (div-add-mod x q)) ∙ distribute q high low p ∙ ap (λ n. low * p + n * high) whole
+
+    fits : low * p + p ≤ 2 ^ 32
+    fits =
+      let below : low < q = mod-lt x (two-pow-pos (32 - s)) in
+      let most : (low + 1) * p ≤ q * p = mul-le-mul_right p (omega below) in
+      let apart : (low + 1) * p ≡ low * p + p = grind in
+      omega only (most, apart, whole, mul_comm q p)
+
+    few_bits : high < p
+    few_bits = (div-lt_iff_lt-mul (two-pow-pos (32 - s))).1 (omega only (small, whole))
+
+    together : (x * 2 ^ s + x / 2 ^ (32 - s)) % 2 ^ 32 ≡ rotl s x
+    together = omega only (parts, fits, few_bits)

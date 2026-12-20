@@ -1,0 +1,12 @@
+{
+  "name": "md-5-rattle",
+  "version": "0.1.0",
+  "description": "Use md-5-rattle, MD5 (the crate md-5 0.11.0) with proofs, for Rattle. Only for old protocols and formats, since MD5 is broken.",
+  "author": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/jiayaoqijia/md-5-rattle",
+  "repository": "https://github.com/jiayaoqijia/md-5-rattle"
+}

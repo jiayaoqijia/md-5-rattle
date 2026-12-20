@@ -1,0 +1,15 @@
+{
+  "name": "md-5-rattle",
+  "owner": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "description": "Use md-5-rattle, MD5 (the crate md-5 0.11.0) with proofs, for Rattle. Only for old protocols and formats, since MD5 is broken.",
+  "plugins": [
+    {
+      "name": "md-5-rattle",
+      "source": "./",
+      "description": "Use md-5-rattle, MD5 (the crate md-5 0.11.0) with proofs, for Rattle. Only for old protocols and formats, since MD5 is broken."
+    }
+  ]
+}

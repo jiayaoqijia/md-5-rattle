@@ -1,0 +1,37 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- Copyright 2026 The md-5-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What each loop keeps, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.md5.crate.given use
+    block_api-compress-given, block_api-compress_bytes-given, hasher-bytes_of-given
+use Rattle.md5.specs.Rfc as rfc
+from native.List use length, take
+from std.Path use ◌≡◌
+
+abbrev pub block_api-compress_bytes {𝓁} : block_api-compress_bytes-given {𝓁, _}
+block_api-compress_bytes = record {
+  loop-i = λ now.
+    (now.i ≤ now.count) × (now.state.old ≡ rfc.hash now.args.state.old now.bytes.now now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub block_api-compress {𝓁} : block_api-compress-given {𝓁, _}
+block_api-compress = record {
+  loop-i = λ now.
+    (now.i ≤ length now.blocks.now)
+    × (now.state.old ≡ rfc.compress_all now.args.state.old (take now.i now.blocks.now));
+  loop-i-measure = λ now. length now.blocks - now.i;
+}
+
+abbrev pub hasher-bytes_of {𝓁} : hasher-bytes_of-given {𝓁, _}
+hasher-bytes_of = record {
+  loop-i = λ now.
+    (now.i ≤ 4) × (length now.out ≡ 16)
+    × (take (4 * now.i) now.out ≡ rfc.bytes_of (take now.i now.h.now));
+  loop-i-measure = λ now. 4 - now.i;
+}

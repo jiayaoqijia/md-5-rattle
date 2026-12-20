@@ -1,0 +1,118 @@
+// Copyright 2026 The md-5-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The 64 operations of section 3.4.
+
+/// How far each operation rotates.
+const SHIFTS: [u32; 64] = [
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, //
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, //
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, //
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+];
+
+/// The function of `b`, `c` and `d` in 16 of the operations.
+pub(crate) trait Mixer {
+    ghost f: { ℕ → ℕ → ℕ → ℕ };
+
+    /// Adds its value to `sum`. The words are ready at different times, and `b` is the last one.
+    fn add_to(sum: u32, b: u32, c: u32, d: u32) -> u32
+        ensures { result ≡ (sum + f b c d) % 2 ^ 32 };
+}
+
+pub(crate) struct F;
+pub(crate) struct G;
+pub(crate) struct H;
+pub(crate) struct I;
+
+impl Mixer for F {
+    ghost f = { specs.fun_f };
+
+    #[inline(always)]
+    fn add_to(sum: u32, b: u32, c: u32, d: u32) -> u32 {
+        sum.wrapping_add(d ^ (b & (c ^ d)))
+    }
+}
+
+impl Mixer for G {
+    ghost f = { specs.fun_g };
+
+    /// The two parts share no bit, so they can be added, as the Rust crate does. Only the second one waits for `b`.
+    #[inline(always)]
+    fn add_to(sum: u32, b: u32, c: u32, d: u32) -> u32 {
+        sum.wrapping_add(c & !d).wrapping_add(b & d)
+    }
+}
+
+impl Mixer for H {
+    ghost f = { specs.fun_h };
+
+    #[inline(always)]
+    fn add_to(sum: u32, b: u32, c: u32, d: u32) -> u32 {
+        sum.wrapping_add(b ^ (c ^ d))
+    }
+}
+
+impl Mixer for I {
+    ghost f = { specs.fun_i };
+
+    #[inline(always)]
+    fn add_to(sum: u32, b: u32, c: u32, d: u32) -> u32 {
+        sum.wrapping_add(c ^ (b | !d))
+    }
+}
+
+/// The operation `t`: the new `a`.
+#[inline(always)]
+fn step<M: Mixer>(a: u32, b: u32, c: u32, d: u32, w: &[u32; 64], t: usize) -> u32
+    requires { t < 64 }
+    ensures { [ d, result, b, c ] ≡ specs.turn M-Mixer.f w.now t [ a, b, c, d ] }
+{
+    M::add_to(a.wrapping_add(w[t]), b, c, d).rotate_left(SHIFTS[t]).wrapping_add(b)
+}
+
+/// The words `A` to `D`.
+type Four = (u32, u32, u32, u32);
+
+/// Four operations, after which each word is at its place again.
+#[inline(always)]
+fn four<M: Mixer>(s: Four, w: &[u32; 64], t: usize) -> Four
+    requires { t + 4 ≤ 64 }
+    ensures {
+        [ result.0, result.1, result.2, result.3 ] ≡ specs.turns M-Mixer.f w.now t 4 [ s.0, s.1, s.2, s.3 ]
+    }
+{
+    let (a, b, c, d) = s;
+    let a1 = step::<M>(a, b, c, d, w, t);
+    let d1 = step::<M>(d, a1, b, c, w, t + 1);
+    let c1 = step::<M>(c, d1, a1, b, w, t + 2);
+    let b1 = step::<M>(b, c1, d1, a1, w, t + 3);
+    (a1, b1, c1, d1)
+}
+
+/// One round: 16 operations.
+#[inline(always)]
+fn round<M: Mixer>(s: Four, w: &[u32; 64], t: usize) -> Four
+    requires { t + 16 ≤ 64 }
+    ensures {
+        [ result.0, result.1, result.2, result.3 ] ≡ specs.turns M-Mixer.f w.now t 16 [ s.0, s.1, s.2, s.3 ]
+    }
+{
+    let s4 = four::<M>(s, w, t);
+    let s8 = four::<M>(s4, w, t + 4);
+    let s12 = four::<M>(s8, w, t + 8);
+    four::<M>(s12, w, t + 12)
+}
+
+/// The four rounds, and the additions after them. `w` has the words that they take, with their constants added.
+#[inline(always)]
+pub(crate) fn rounds(state: &mut [u32; 4], w: &[u32; 64])
+    ensures { (m : List ℕ) → specs.Keyed m w.now 64 → state.new ≡ specs.compress state.old m }
+{
+    let [a0, b0, c0, d0] = *state;
+    let s16 = round::<F>((a0, b0, c0, d0), w, 0);
+    let s32 = round::<G>(s16, w, 16);
+    let s48 = round::<H>(s32, w, 32);
+    let (a, b, c, d) = round::<I>(s48, w, 48);
+    *state = [a.wrapping_add(a0), b.wrapping_add(b0), c.wrapping_add(c0), d.wrapping_add(d0)];
+}

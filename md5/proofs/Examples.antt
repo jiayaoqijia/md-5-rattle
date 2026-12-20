@@ -1,0 +1,141 @@
+-- Copyright 2026 The md-5-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Checks of the specification itself, in which no code has a part. The checker computes all that stands here.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
+from Rattle.md5.specs.Rfc use
+    bytes_of, compress, fun_f, fun_g, fun_h, fun_i, function, hash, md5, operation, operations, orders, pad, padding,
+    shifts, start, sums, table, word_at, zeros
+from native.List use length, lengths, replicate
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- ---- The test suite of section A.5
+
+-- ""
+digest-empty : md5 []
+    ≡ [ 0xd4, 0x1d, 0x8c, 0xd9, 0x8f, 0x00, 0xb2, 0x04, 0xe9, 0x80, 0x09, 0x98, 0xec, 0xf8, 0x42, 0x7e ]
+unfolding bytes_of compress fun_f fun_g fun_h fun_i function hash md5 operation operations orders padding replicate
+  shifts start sums table word_at
+digest-empty = refl
+
+-- "a"
+text-a : List ℕ
+text-a =
+    [ 0x61 ]
+
+digest-a : md5 text-a
+    ≡ [ 0x0c, 0xc1, 0x75, 0xb9, 0xc0, 0xf1, 0xb6, 0xa8, 0x31, 0xc3, 0x99, 0xe2, 0x69, 0x77, 0x26, 0x61 ]
+unfolding bytes_of compress fun_f fun_g fun_h fun_i function hash md5 operation operations orders padding replicate
+  shifts start sums table word_at text-a
+digest-a = refl
+
+-- "abc"
+text-abc : List ℕ
+text-abc =
+    [ 0x61, 0x62, 0x63 ]
+
+digest-abc : md5 text-abc
+    ≡ [ 0x90, 0x01, 0x50, 0x98, 0x3c, 0xd2, 0x4f, 0xb0, 0xd6, 0x96, 0x3f, 0x7d, 0x28, 0xe1, 0x7f, 0x72 ]
+unfolding bytes_of compress fun_f fun_g fun_h fun_i function hash md5 operation operations orders padding replicate
+  shifts start sums table word_at text-abc
+digest-abc = refl
+
+-- "message digest"
+text-message : List ℕ
+text-message =
+    [ 0x6d, 0x65, 0x73, 0x73, 0x61, 0x67, 0x65, 0x20, 0x64, 0x69, 0x67, 0x65, 0x73, 0x74 ]
+
+digest-message : md5 text-message
+    ≡ [ 0xf9, 0x6b, 0x69, 0x7d, 0x7c, 0xb7, 0x93, 0x8d, 0x52, 0x5a, 0x2f, 0x31, 0xaa, 0xf1, 0x61, 0xd0 ]
+unfolding bytes_of compress fun_f fun_g fun_h fun_i function hash md5 operation operations orders padding replicate
+  shifts start sums table word_at text-message
+digest-message = refl
+
+-- "abcdefghijklmnopqrstuvwxyz"
+text-alphabet : List ℕ
+text-alphabet =
+    [ 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x6f, 0x70, 0x71, 0x72,
+      0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a ]
+
+digest-alphabet : md5 text-alphabet
+    ≡ [ 0xc3, 0xfc, 0xd3, 0xd7, 0x61, 0x92, 0xe4, 0x00, 0x7d, 0xfb, 0x49, 0x6c, 0xca, 0x67, 0xe1, 0x3b ]
+unfolding bytes_of compress fun_f fun_g fun_h fun_i function hash md5 operation operations orders padding replicate
+  shifts start sums table word_at text-alphabet
+digest-alphabet = refl
+
+-- "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+text-letters : List ℕ
+text-letters =
+    [ 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f, 0x50, 0x51, 0x52,
+      0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a,
+      0x6b, 0x6c, 0x6d, 0x6e, 0x6f, 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x30, 0x31,
+      0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39 ]
+
+digest-letters : md5 text-letters
+    ≡ [ 0xd1, 0x74, 0xab, 0x98, 0xd2, 0x77, 0xd9, 0xf5, 0xa5, 0x61, 0x1c, 0x2c, 0x9f, 0x41, 0x9d, 0x9f ]
+unfolding bytes_of compress fun_f fun_g fun_h fun_i function hash md5 operation operations orders padding replicate
+  shifts start sums table word_at text-letters
+digest-letters = refl
+
+-- "1234567890", eight times
+text-digits : List ℕ
+text-digits =
+    [ 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38,
+      0x39, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36,
+      0x37, 0x38, 0x39, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x30, 0x31, 0x32, 0x33, 0x34,
+      0x35, 0x36, 0x37, 0x38, 0x39, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x30, 0x31, 0x32,
+      0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x30 ]
+
+digest-digits : md5 text-digits
+    ≡ [ 0x57, 0xed, 0xf4, 0xa2, 0x2b, 0xe3, 0xc9, 0x55, 0xac, 0x49, 0xda, 0x2e, 0x21, 0x07, 0xb6, 0x7a ]
+unfolding bytes_of compress fun_f fun_g fun_h fun_i function hash md5 operation operations orders padding replicate
+  shifts start sums table word_at text-digits
+digest-digits = refl
+
+-- ---- The constants come from the sine.
+
+-- sin(x) is the sum of x - x ^ 3 / 3! + x ^ 5 / 5! - … These are the terms with a plus and the ones with a minus, over
+-- the denominator 241!, so that all are whole: `term` is x ^ (2 * n + 1) * 241! / (2 * n + 1)!. There are 120 terms,
+-- and the next one is below 2 ^ -100, even for 64.
+
+factorial : ℕ → ℕ
+factorial zero = 1
+factorial (suc n) = suc n * factorial n
+
+term : (x n : ℕ) → ℕ
+term x n = x ^ (2 * n + 1) * (factorial 241 / factorial (2 * n + 1))
+
+-- The terms 0, 2, 4 and so on if `first` is 0, and 1, 3, 5 and so on if it is 1
+every_second : (first x count : ℕ) → ℕ
+every_second first x zero = 0
+every_second first x (suc count) = every_second first x count + term x (2 * count + first)
+
+-- 2 ^ 32 * abs(sin(x)), without its fraction. One of the two differences is 0.
+from_sine : (x : ℕ) → ℕ
+from_sine x =
+    let plus : ℕ = every_second 0 x 60 in
+    let minus : ℕ = every_second 1 x 60 in
+    2 ^ 32 * (plus - minus + (minus - plus)) / factorial 241
+
+from_sines : (count : ℕ) → List ℕ
+from_sines zero = []
+from_sines (suc count) = from_sines count ++ [ from_sine (suc count) ]
+
+-- T[1] to T[64]
+table-from-sine : table ≡ from_sines 64
+unfolding every_second factorial from_sine from_sines table term
+table-from-sine = refl
+
+-- ---- Padding, and the size of a digest
+
+-- It ends at a whole block.
+whole-blocks : (message : List ℕ) → length (pad message) % 64 ≡ 0
+unfolding padding
+whole-blocks message = grind (lengths)
+
+-- Fewer zeros wouldn't do: with `z` of them, the bytes before the length end at 56 modulo 64 only if there are at least
+-- `zeros size`.
+fewest : (size z : ℕ) → (size + 1 + z) % 64 ≡ 56 → zeros size ≤ z
+fewest size z is = omega only (is)
